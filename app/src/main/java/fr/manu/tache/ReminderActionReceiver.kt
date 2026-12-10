@@ -10,6 +10,7 @@ class ReminderActionReceiver : BroadcastReceiver() {
     companion object {
         const val ACTION_DONE = "fr.manu.tache.ACTION_DONE"
         const val ACTION_SNOOZE = "fr.manu.tache.ACTION_SNOOZE"
+        const val ACTION_DELETE = "fr.manu.tache.ACTION_DELETE"
         const val SNOOZE_MS = 60L * 60L * 1000L
 
         // Appelé par les boutons de la notification ET par l'écran d'alarme
@@ -21,7 +22,10 @@ class ReminderActionReceiver : BroadcastReceiver() {
 
             val task = TaskStore.get(context, id) ?: return
 
-            if (action == ACTION_DONE) {
+            if (action == ACTION_DELETE) {
+                // Tâche simple confirmée sur l'écran de rappel : effacée
+                TaskStore.delete(context, id)
+            } else if (action == ACTION_DONE) {
                 if (task.repeat == "none") {
                     TaskStore.update(context, task.copy(done = true))
                 } else {
