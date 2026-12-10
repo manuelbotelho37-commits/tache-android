@@ -10,6 +10,7 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
+import android.view.View
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.LinearLayout
@@ -23,9 +24,13 @@ class ReminderAlertActivity : AppCompatActivity() {
 
     companion object {
         const val ACTION_CLOSE = "fr.manu.tache.ACTION_CLOSE"
+        const val EXTRA_ASK_DONE = "ASK_DONE"
     }
 
     private var taskId = -1
+    private var mainButtons: LinearLayout? = null
+    private var confirmBox: LinearLayout? = null
+    private var busy = false
 
     private val closeReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -129,12 +134,7 @@ class ReminderAlertActivity : AppCompatActivity() {
             typeface = Look.sansBold(this@ReminderAlertActivity)
             setTextColor(navy)
             background = Look.goldFill(dp(16).toFloat())
-            setOnClickListener {
-                ReminderActionReceiver.handle(
-                    this@ReminderAlertActivity, taskId, ReminderActionReceiver.ACTION_DONE
-                )
-                finish()
-            }
+            setOnClickListener { showConfirm(true) }
         }
         buttons.addView(
             later,
@@ -151,6 +151,73 @@ class ReminderAlertActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams.WRAP_CONTENT
             )
         )
+        mainButtons = buttons
+
+        // Question de confirmation, cachée tant qu'on n'a pas appuyé sur « Fait »
+        val repeating = Reminders.isRepeating(task.repeat)
+        val confirm = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            visibility = View.GONE
+        }
+        val question = TextView(this).apply {
+            text = if (repeating)
+                "Es-tu sûr d'avoir fini ?\nLa tâche reviendra à la prochaine date."
+            else
+                "Es-tu sûr de vouloir supprimer la tâche ?"
+            textSize = 18f
+            setTextColor(Color.parseColor("#F3EAD6"))
+            typeface = Look.sans(this@ReminderAlertActivity)
+            gravity = Gravity.CENTER
+        }
+        confirm.addView(
+            question,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(20) }
+        )
+        val confirmButtons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val cancel = Button(this).apply {
+            text = "Annuler"
+            isAllCaps = false
+            textSize = 18f
+            setTextColor(gold)
+            background = rounded(Color.TRANSPARENT, 16, gold, 2)
+            setOnClickListener { showConfirm(false) }
+        }
+        val yes = Button(this).apply {
+            text = if (repeating) "Oui" else "Oui, supprimer"
+            isAllCaps = false
+            textSize = 18f
+            typeface = Look.sansBold(this@ReminderAlertActivity)
+            setTextColor(navy)
+            background = Look.goldFill(dp(16).toFloat())
+            setOnClickListener { confirmed(repeating) }
+        }
+        confirmButtons.addView(
+            cancel,
+            LinearLayout.LayoutParams(0, dp(64), 1f).apply { rightMargin = dp(8) }
+        )
+        confirmButtons.addView(
+            yes,
+            LinearLayout.LayoutParams(0, dp(64), 1f).apply { leftMargin = dp(8) }
+        )
+        confirm.addView(
+            confirmButtons,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        )
+        card.addView(
+            confirm,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        )
+        confirmBox = confirm
 
         root.addView(
             card,
@@ -168,6 +235,34 @@ class ReminderAlertActivity : AppCompatActivity() {
             IntentFilter(ACTION_CLOSE),
             ContextCompat.RECEIVER_NOT_EXPORTED
         )
+
+        // Venu du bouton « Fait » de la notification : on pose directement la question
+        if (intent.getBooleanExtra(EXTRA_ASK_DONE, false)) showConfirm(true)
+    }
+
+    private fun showConfirm(show: Boolean) {
+        mainButtons?.visibility = if (show) View.GONE else View.VISIBLE
+        confirmBox?.visibility = if (show) View.VISIBLE else View.GONE
+    }
+
+    /** « Oui » : tâche simple → sauvegarde puis suppression ; tâche répétée → prochaine date. */
+    private fun confirmed(repeating: Boolean) {
+        if (busy) return
+        busy = true
+        val app = applicationContext
+        val id = taskId
+        if (repeating) {
+            ReminderActionReceiver.handle(app, id, ReminderActionReceiver.ACTION_DONE)
+            finish()
+            return
+        }
+        Thread {
+            AutoBackup.runNow(app)
+            runOnUiThread {
+                ReminderActionReceiver.handle(app, id, ReminderActionReceiver.ACTION_DELETE)
+                finish()
+            }
+        }.start()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -177,6 +272,8 @@ class ReminderAlertActivity : AppCompatActivity() {
         if (newId != taskId) {
             try { unregisterReceiver(closeReceiver) } catch (e: Exception) { }
             recreate()
+        } else if (intent.getBooleanExtra(EXTRA_ASK_DONE, false)) {
+            showConfirm(true)
         }
     }
 

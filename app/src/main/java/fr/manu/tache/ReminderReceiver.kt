@@ -49,11 +49,15 @@ class ReminderReceiver : BroadcastReceiver() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
 
-            val doneIntent = Intent(context, ReminderActionReceiver::class.java).apply {
-                action = ReminderActionReceiver.ACTION_DONE
+            // « Fait » ouvre l'écran de rappel avec la question de confirmation
+            val doneIntent = Intent(context, ReminderAlertActivity::class.java).apply {
                 putExtra("TASK_ID", id)
+                putExtra(ReminderAlertActivity.EXTRA_ASK_DONE, true)
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP
             }
-            val donePending = PendingIntent.getBroadcast(
+            val donePending = PendingIntent.getActivity(
                 context,
                 Reminders.codeDone(id),
                 doneIntent,
